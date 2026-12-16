@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Neon Uzay Savunması</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  body { background: #050510; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #fff; touch-action: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #ui { position: absolute; top: 15px; left: 20px; right: 20px; display: flex; justify-content: space-between; font-size: 20px; font-weight: bold; pointer-events: none; text-shadow: 0 0 10px #0ff; }
+  #start-screen, #game-over { position: absolute; inset: 0; background: rgba(5, 5, 16, 0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 10; backdrop-filter: blur(5px); }
+  h1 { font-size: 42px; color: #0ff; text-shadow: 0 0 20px #0ff; margin-bottom: 10px; letter-spacing: 2px; }
+  p { font-size: 16px; color: #aaa; margin-bottom: 30px; max-width: 80%; }
+  button { background: linear-gradient(45deg, #00f2fe, #4facfe); border: none; padding: 15px 40px; font-size: 20px; font-weight: bold; color: #050510; border-radius: 30px; cursor: pointer; box-shadow: 0 0 20px rgba(0, 242, 254, 0.6); transition: transform 0.1s; }
+  button:active { transform: scale(0.95); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <div>SKOR: <span id="score">0</span></div>
+  <div>CAN: <span id="lives">❤️❤️❤️</span></div>
+</div>
+
+<div id="start-screen">
+  <h1>NEON SAVUNMA</h1>
+  <p>Parmağını sürükle veya fareyi hareket ettir. Gemi otomatik ateş eder. Güçlendirmeleri topla!</p>
+  <button onclick="startGame()">OYUNA BAŞLA</button>
+</div>
+
+<div id="game-over" class="hidden">
+  <h1 style="color: #ff2a6d; text-shadow: 0 0 20px #ff2a6d;">OYUN BİTTİ</h1>
+  <p style="font-size: 24px; color: #fff;">Skorun: <span id="final-score">0</span></p>
+  <button onclick="startGame()">TEKRAR OYNA</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let width, height;
+
+function resize() {
+  width = canvas.width = window.innerWidth;
+  height = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+let gameRunning = false;
+let score = 0;
+let lives = 3;
+let frames = 0;
+
+const player = { x: width / 2, y: height - 100, targetX: width / 2, targetY: height - 100, radius: 18, powerLevel: 1, powerTimer: 0 };
+let bullets = [];
+let enemies = [];
+let particles = [];
+let stars = [];
+let powerups = [];
+
+for (let i = 0; i < 80; i++) {
+  stars.push({ x: Math.random() * width, y: Math.random() * height, size: Math.random() * 2 + 0.5, speed: Math.random() * 3 + 0.5 });
+}
+
+function updateInput(x, y) {
+  player.targetX = Math.max(player.radius, Math.min(width - player.radius, x));
+  player.targetY = Math.max(player.radius, Math.min(height - player.radius, y - 30));
+}
+
+window.addEventListener('mousemove', e => { if (gameRunning) updateInput(e.clientX, e.clientY); });
+window.addEventListener('touchmove', e => { if (gameRunning) { e.preventDefault(); updateInput(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
+window.addEventListener('touchstart', e => { if (gameRunning) updateInput(e.touches[0].clientX, e.touches[0].clientY); });
+
+function createExplosion(x, y, color, count = 15) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 5 + 1;
+    particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 1, color, size: Math.random() * 4 + 2 });
+  }
+}
+
+function startGame() {
+  document.getElementById('start-screen').classList.add('hidden');
+  document.getElementById('game-over').classList.add('hidden');
+  score = 0;
+  lives = 3;
+  frames = 0;
+  player.x = player.targetX = width / 2;
+  player.y = player.targetY = height - 100;
+  player.powerLevel = 1;
+  bullets = [];
+  enemies = [];
+  particles = [];
+  powerups = [];
+  updateUI();
+  gameRunning = true;
+  loop();
+}
+
+function updateUI() {
+  document.getElementById('score').innerText = score;
+  document.getElementById('lives').innerText = '❤️'.repeat(Math.max(0, lives));
+}
+
+function gameOver() {
+  gameRunning = false;
+  document.getElementById('final-score').innerText = score;
+  document.getElementById('game-over').classList.remove('hidden');
+}
+
+function loop() {
+  if (!gameRunning) return;
+  requestAnimationFrame(loop);
+  frames++;
+
+  ctx.fillStyle = 'rgba(5, 5, 16, 0.4)';
+  ctx.fillRect(0, 0, width, height);
+
+  // Yıldızlar
+  ctx.fillStyle = '#fff';
+  stars.forEach(s => {
+    s.y += s.speed;
+    if (s.y > height) { s.y = 0; s.x = Math.random() * width; }
+    ctx.globalAlpha = s.speed / 4;
+    ctx.fillRect(s.x, s.y, s.size, s.size);
+  });
+  ctx.globalAlpha = 1;
+
+  // Oyuncu hareketi (yumuşak takip)
+  player.x += (player.targetX - player.x) * 0.2;
+  player.y += (player.targetY - player.y) * 0.2;
+
+  if (player.powerTimer > 0) {
+    player.powerTimer--;
+    if (player.powerTimer === 0) player.powerLevel = 1;
+  }
+
+  // Otomatik Ateş
+  if (frames % 10 === 0) {
+    if (player.powerLevel === 1) {
+      bullets.push({ x: player.x, y: player.y - 20, vx: 0, vy: -12, color: '#0ff' });
+    } else {
+      bullets.push({ x: player.x - 10, y: player.y - 15, vx: -1, vy: -12, color: '#f0f' });
+      bullets.push({ x: player.x, y: player.y - 22, vx: 0, vy: -13, color: '#0ff' });
+      bullets.push({ x: player.x + 10, y: player.y - 15, vx: 1, vy: -12, color: '#f0f' });
+    }
+  }
+
+  // Oyuncu Gemisi Çizimi
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.shadowBlur = 15;
+  ctx.shadowColor = '#0ff';
+  ctx.fillStyle = '#0ff';
+  ctx.beginPath();
+  ctx.moveTo(0, -22);
+  ctx.lineTo(18, 16);
+  ctx.lineTo(0, 8);
+  ctx.lineTo(-18, 16);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Mermiler
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    let b = bullets[i];
+    b.x += b.vx;
+    b.y += b.vy;
+    ctx.fillStyle = b.color;
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = b.color;
+    ctx.fillRect(b.x - 2, b.y - 8, 4, 16);
+    ctx.shadowBlur = 0;
+    if (b.y < -20) bullets.splice(i, 1);
+  }
+
+  // Düşman Oluşturma
+  let spawnRate = Math.max(15, 45 - Math.floor(score / 200));
+  if (frames % spawnRate === 0) {
+    let isBig = Math.random() < 0.2 && score > 100;
+    enemies.push({
+      x: Math.random() * (width - 50) + 25,
+      y: -30,
+      radius: isBig ? 26 : 16,
+      hp: isBig ? 4 : 1,
+      speed: isBig ? 2 : Math.random() * 2.5 + 2.5 + (score / 1000),
+      color: isBig ? '#ff9900' : '#ff2a6d',
+      angle: 0
+    });
+  }
+
+  // Güçlendirmeler
+  for (let i = powerups.length - 1; i >= 0; i--) {
+    let p = powerups[i];
+    p.y += 2.5;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f0';
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = '#0f0';
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('P', p.x, p.y + 4);
+
+    if (Math.hypot(player.x - p.x, player.y - p.y) < player.radius + 12) {
+      player.powerLevel = 2;
+      player.powerTimer = 400;
+      score += 50;
+      updateUI();
+      powerups.splice(i, 1);
+    } else if (p.y > height + 20) {
+      powerups.splice(i, 1);
+    }
+  }
+
+  // Düşmanlar ve Çarpışmalar
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    let e = enemies[i];
+    e.y += e.speed;
+    e.angle += 0.05;
+
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate(e.angle);
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 3;
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = e.color;
+    ctx.strokeRect(-e.radius, -e.radius, e.radius * 2, e.radius * 2);
+    ctx.restore();
+
+    // Mermi Çarpışması
+    for (let j = bullets.length - 1; j >= 0; j--) {
+      let b = bullets[j];
+      if (Math.hypot(e.x - b.x, e.y - b.y) < e.radius + 6) {
+        bullets.splice(j, 1);
+        e.hp--;
+        createExplosion(b.x, b.y, e.color, 5);
+        if (e.hp <= 0) {
+          createExplosion(e.x, e.y, e.color, 20);
+          score += e.radius > 20 ? 30 : 10;
+          if (Math.random() < 0.1) powerups.push({ x: e.x, y: e.y });
+          updateUI();
+          enemies.splice(i, 1);
+        }
+        break;
+      }
+    }
+
+    if (!enemies[i]) continue;
+
+    // Oyuncu Çarpışması
+    if (Math.hypot(player.x - e.x, player.y - e.y) < player.radius + e.radius) {
+      createExplosion(e.x, e.y, '#ff2a6d', 25);
+      enemies.splice(i, 1);
+      lives--;
+      updateUI();
+      if (lives <= 0) gameOver();
+    } else if (e.y > height + 40) {
+      enemies.splice(i, 1);
+    }
+  }
+
+  // Parçacık Efektleri
+  for (let i = particles.length - 1; i >= 0; i--) {
+    let pt = particles[i];
+    pt.x += pt.vx;
+    pt.y += pt.vy;
+    pt.life -= 0.03;
+    if (pt.life <= 0) {
+      particles.splice(i, 1);
+    } else {
+      ctx.globalAlpha = pt.life;
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+</script>
+</body>
+</html>
